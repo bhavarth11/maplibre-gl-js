@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15, macos-26-intel, macos-15-intel]
+        os: [macos-26, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -29,21 +29,44 @@ jobs:
         run: |
           screencapture -x shot.png && sips -Z 900 -s format jpeg -s formatOptions 45 shot.png --out shot.jpg >/dev/null && echo "SHOT-CHROME $(base64 -i shot.jpg | tr -d '\n')"
       - if: ${{ !cancelled() }}
-        run: node run.mjs "Chrome on Mac with Metal (${{ matrix.os }})" chrome --no-first-run --ignore-gpu-blocklist --use-angle=metal
-      - if: ${{ !cancelled() }}
         run: node run.mjs "Firefox on Mac (${{ matrix.os }})" firefox
       - if: ${{ !cancelled() }}
         run: |
           screencapture -x shot.png && sips -Z 900 -s format jpeg -s formatOptions 45 shot.png --out shot.jpg >/dev/null && echo "SHOT-FIREFOX $(base64 -i shot.jpg | tr -d '\n')"
       - name: Start an iPhone simulator
-        if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+        if: ${{ !cancelled() }}
         run: |
           id=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0)).devices; const all=Object.entries(d).filter(([k])=>k.includes('iOS')).flatMap(([k,v])=>v.map(x=>({...x,os:k}))).filter(x=>x.name.startsWith('iPhone')); const p=all.at(-1); console.error(p.name,p.os); console.log(p.udid)")
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
           echo "PHONE=$id" >> "$GITHUB_ENV"
-      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
-        run: node run.mjs "Safari on an iPhone simulator (${{ matrix.os }})" open "xcrun simctl openurl $PHONE URL"
-      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+      - if: ${{ !cancelled() }}
+        env:
+          MINUTES: 1.5
+          QUERY: '?lib=main&only=background'
+        run: node run.mjs "iPhone simulator, unmodified MapLibre, background only (${{ matrix.os }})" open "xcrun simctl openurl $PHONE 'URL'"
+      - if: ${{ !cancelled() }}
+        env:
+          MINUTES: 1.5
+          QUERY: '?lib=main&only=plain'
+        run: node run.mjs "iPhone simulator, unmodified MapLibre, plain buildings (${{ matrix.os }})" open "xcrun simctl openurl $PHONE 'URL'"
+      - if: ${{ !cancelled() }}
+        env:
+          MINUTES: 1.5
+          QUERY: '?only=background'
+        run: node run.mjs "iPhone simulator, this branch, background only (${{ matrix.os }})" open "xcrun simctl openurl $PHONE 'URL'"
+      - if: ${{ !cancelled() }}
+        env:
+          MINUTES: 1.5
+          QUERY: '?only=plain'
+        run: node run.mjs "iPhone simulator, this branch, plain buildings (${{ matrix.os }})" open "xcrun simctl openurl $PHONE 'URL'"
+      - if: ${{ !cancelled() }}
+        env:
+          MINUTES: 4
+          QUERY: ''
+        run: node run.mjs "iPhone simulator, this branch, everything (${{ matrix.os }})" open "xcrun simctl openurl $PHONE 'URL'"
+      - if: ${{ !cancelled() }}
         run: |
           xcrun simctl io "$PHONE" screenshot shot.png && sips -Z 900 -s format jpeg -s formatOptions 45 shot.png --out shot.jpg >/dev/null && echo "SHOT-IPHONE $(base64 -i shot.jpg | tr -d '\n')"
+      - if: ${{ !cancelled() }}
+        run: node crashes.mjs

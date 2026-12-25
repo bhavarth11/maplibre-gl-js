@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 
 const [label, how, ...rest] = process.argv.slice(2);
 const root = path.resolve('page');
-const minutes = 5;
+const minutes = Number(process.env.MINUTES ?? 5);
 const types = {'.html': 'text/html', '.mjs': 'text/javascript', '.css': 'text/css'};
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -31,7 +31,7 @@ const server = http.createServer(async (request, response) => {
     response.end(fs.readFileSync(file));
 });
 await new Promise((resolve) => server.listen(0, resolve));
-const url = `http://localhost:${server.address().port}/`;
+const url = `http://localhost:${server.address().port}/${process.env.QUERY ?? ''}`;
 
 async function openWithDriver() {
     const port = 9600 + Math.floor(Math.random() * 300);
