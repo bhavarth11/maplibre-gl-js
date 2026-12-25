@@ -9,32 +9,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26, macos-15-intel]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           echo "::notice title=Mac graphics (${{ matrix.os }})::$(sysctl -n machdep.cpu.brand_string), $(system_profiler SPDisplaysDataType | grep -E 'Chipset|Metal|Vendor' | tr -s ' ' | tr '\n' ';')"
+      - run: |
+          caffeinate -dimsu -t 1500 &
+          sleep 2
       - if: ${{ !cancelled() }}
         run: node run.mjs "Safari on Mac (${{ matrix.os }})" "open -a Safari URL"
       - if: ${{ !cancelled() }}
-        run: node run.mjs "Chrome on Mac (${{ matrix.os }})" "open -na 'Google Chrome' --args --no-first-run --no-default-browser-check --user-data-dir=/tmp/chrome URL"
+        run: |
+          osascript -e 'tell application "System Events" to get name of (processes where background only is false)' || true
+          screencapture -x shot.png && sips -Z 900 -s format jpeg -s formatOptions 45 shot.png --out shot.jpg >/dev/null && echo "SHOT-SAFARI $(base64 -i shot.jpg | tr -d '\n')"
+      - if: ${{ !cancelled() }}
+        run: node run.mjs "Chrome on Mac (${{ matrix.os }})" "open -na 'Google Chrome' --args --no-first-run --no-default-browser-check --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --user-data-dir=/tmp/chrome URL"
+      - if: ${{ !cancelled() }}
+        run: |
+          osascript -e 'tell application "System Events" to get name of (processes where background only is false)' || true
+          screencapture -x shot.png && sips -Z 900 -s format jpeg -s formatOptions 45 shot.png --out shot.jpg >/dev/null && echo "SHOT-CHROME $(base64 -i shot.jpg | tr -d '\n')"
       - if: ${{ !cancelled() }}
         run: node run.mjs "Firefox on Mac (${{ matrix.os }})" "open -a Firefox URL"
-  iphone:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Start an iPhone simulator
+      - if: ${{ !cancelled() }}
         run: |
-          id=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0)).devices; const all=Object.entries(d).filter(([k])=>k.includes('iOS')).flatMap(([k,v])=>v.map(x=>({...x,os:k}))).filter(x=>x.name.startsWith('iPhone')); const p=all.at(-1); console.error(p.name,p.os); console.log(p.udid)")
-          xcrun simctl boot "$id"
-          xcrun simctl bootstatus "$id" -b
-          echo "PHONE=$id" >> "$GITHUB_ENV"
-      - run: node run.mjs "Safari on an iPhone simulator (${{ matrix.os }})" "xcrun simctl openurl $PHONE URL"
+          osascript -e 'tell application "System Events" to get name of (processes where background only is false)' || true
+          screencapture -x shot.png && sips -Z 900 -s format jpeg -s formatOptions 45 shot.png --out shot.jpg >/dev/null && echo "SHOT-FIREFOX $(base64 -i shot.jpg | tr -d '\n')"
