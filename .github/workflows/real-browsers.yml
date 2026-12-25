@@ -1,0 +1,42 @@
+name: Real browsers
+on:
+  push:
+    branches: [test/real-browsers]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          echo "::notice title=Mac graphics::$(sysctl -n machdep.cpu.brand_string), $(system_profiler SPDisplaysDataType | grep -E 'Chipset|Metal|Vendor' | tr -s ' ' | tr '\n' ';')"
+      - if: ${{ !cancelled() }}
+        run: node run.mjs "Safari on Mac" "open -a Safari URL"
+      - if: ${{ !cancelled() }}
+        run: node run.mjs "Chrome on Mac" "open -na 'Google Chrome' --args --no-first-run --no-default-browser-check --user-data-dir=/tmp/chrome URL"
+      - if: ${{ !cancelled() }}
+        run: node run.mjs "Firefox on Mac" "open -a Firefox URL"
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start an iPhone simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0)).devices; const all=Object.entries(d).filter(([k])=>k.includes('iOS')).flatMap(([k,v])=>v.map(x=>({...x,os:k}))).filter(x=>x.name.startsWith('iPhone')); const p=all.at(-1); console.error(p.name,p.os); console.log(p.udid)")
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
+          echo "PHONE=$id" >> "$GITHUB_ENV"
+      - run: node run.mjs "Safari on an iPhone simulator" "xcrun simctl openurl $PHONE URL"
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node run.mjs "Edge on Windows" "start msedge --no-first-run --user-data-dir=%TEMP%\\edge URL"
+        shell: cmd
+      - if: ${{ !cancelled() }}
+        run: node run.mjs "Firefox on Windows" "start firefox URL"
+        shell: cmd
