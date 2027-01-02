@@ -125,6 +125,9 @@ export class FillBucketBuilder implements BucketBuilder {
                 this.recordSdfPattern(layerId, imageMap[pattern.min]);
                 this.recordSdfPattern(layerId, imageMap[pattern.mid]);
                 this.recordSdfPattern(layerId, imageMap[pattern.max]);
+                for (const name of pattern.possible ?? []) {
+                    this.recordSdfPattern(layerId, imageMap[name]);
+                }
             }
         }
 

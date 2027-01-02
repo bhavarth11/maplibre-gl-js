@@ -108,6 +108,8 @@ export type BucketFeature = {
             'min': string;
             'mid': string;
             'max': string;
+            /** The images that the state of the feature can switch its pattern to. */
+            'possible'?: string[];
         };
     };
     readonly dashes?: NonNullable<StyleFeature['dashes']>;

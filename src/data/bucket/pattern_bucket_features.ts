@@ -1,3 +1,6 @@
+import {warnOnce} from '../../util/util.ts';
+import {evaluatePatternNames, getPossiblePatternNames} from './pattern_names.ts';
+
 import type {PossiblyEvaluated} from '../../style/properties.ts';
 import type {FillStyleLayer} from '../../style/style_layer/fill_style_layer.ts';
 import type {FillExtrusionStyleLayer} from '../../style/style_layer/fill_extrusion_style_layer.ts';
@@ -36,21 +39,26 @@ export function addPatternDependencies(type: string, layers: PatternStyleLayers,
     for (const layer of layers) {
         const patternProperty = (layer.paint  as PossiblyEvaluated<any, any>).get(`${type}-pattern`);
 
-        const patternPropertyValue = patternProperty.value;
-        if (patternPropertyValue.kind !== 'constant') {
-            let min = patternPropertyValue.evaluate({zoom: zoom - 1}, patternFeature, {}, options.availableImages);
-            let mid = patternPropertyValue.evaluate({zoom}, patternFeature, {}, options.availableImages);
-            let max = patternPropertyValue.evaluate({zoom: zoom + 1}, patternFeature, {}, options.availableImages);
-            min = min?.name ? min.name : min;
-            mid = mid?.name ? mid.name : mid;
-            max = max?.name ? max.name : max;
-            // add to patternDependencies
-            patterns[min] = true;
-            patterns[mid] = true;
-            patterns[max] = true;
+        const expression = patternProperty.value;
+        if (expression.kind === 'constant') continue;
 
-            // save for layout
-            patternFeature.patterns[layer.id] = {min, mid, max};
+        const names = evaluatePatternNames(expression, zoom, patternFeature, {});
+        patterns[names.min] = true;
+        patterns[names.mid] = true;
+        patterns[names.max] = true;
+        // save for layout
+        patternFeature.patterns[layer.id] = names;
+
+        // A feature without an id cannot be given a state.
+        if (!expression.isStateDependent || patternFeature.id === undefined) continue;
+
+        const possible = getPossiblePatternNames(expression, zoom, patternFeature);
+        if (!possible.isComplete) {
+            warnOnce(`Layer "${layer.id}": ${type}-pattern computes an image name from "feature-state". Only images that are written out in the expression, for example as the outputs of a "match", are available to every state.`);
+        }
+        patternFeature.patterns[layer.id].possible = [...possible.names];
+        for (const name of possible.names) {
+            patterns[name] = true;
         }
     }
     return patternFeature;

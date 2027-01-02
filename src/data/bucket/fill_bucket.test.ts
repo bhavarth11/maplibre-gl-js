@@ -7,13 +7,20 @@ import {FillBucketBuilder} from './fill_bucket_builder.ts';
 import {FillStyleLayer} from '../../style/style_layer/fill_style_layer.ts';
 import {SubdivisionGranularitySetting} from '../../render/subdivision_granularity_settings.ts';
 import {CanonicalTileID} from '../../tile/tile_id.ts';
+import {WebGL2Context} from '../../webgl/context.ts';
+import {createNullGL} from '../../util/test/null_gl.ts';
+import {serialize, deserialize} from '../../util/web_worker_transfer.ts';
+import {deserialize as deserializeBuckets} from '../bucket.ts';
 
 import type {LayerSpecification} from '@maplibre/maplibre-gl-style-spec';
 import type {EvaluationParameters} from '../../style/evaluation_parameters.ts';
 import type {ZoomHistory} from '../../style/zoom_history.ts';
-import type {BucketDependencyParameters, BucketFeature, BucketParameters} from '../bucket.ts';
+import type {Style} from '../../style/style.ts';
+import type {Bucket, BucketDependencyParameters, BucketFeature, BucketParameters} from '../bucket.ts';
 import type {VectorTileFeatureLike, VectorTileLayerLike} from '@maplibre/vt-pbf';
 import type {StyleImage} from '../../style/style_image.ts';
+import type {ImagePosition} from '../../render/image_atlas.ts';
+import type {FeatureStates} from '../../source/source_state.ts';
 
 function createPolygon(numPoints) {
     const points = [];
@@ -65,6 +72,14 @@ function createPatternFeature(a: string, b: string): VectorTileFeatureLike {
             new Point(0, 16)
         ]]
     };
+}
+
+/** Lists the images that a tile holding one feature asks for, without the placeholder names of unset values. */
+function getRequestedPatterns(id: string, pattern: unknown, featureId?: number, globalState?: Record<string, unknown>): string[] {
+    const builder = new FillBucketBuilder(createFillBucket({id, paint: {'fill-pattern': pattern}, globalState}));
+    const options = createPopulateOptions([]);
+    builder.populate([{feature: createPatternFeature('a', 'b'), id: featureId, index: 0, sourceLayerIndex: 0}], options, new CanonicalTileID(0, 0, 0));
+    return Object.keys(options.patternDependencies).filter((name) => name !== 'null' && name !== 'undefined').sort();
 }
 
 describe('FillBucket', () => {
@@ -219,6 +234,109 @@ describe('FillBucket', () => {
         expect(result.sdfPatterns['mixed-crossfade-layer']).toBe(true);
         expect(warning).toHaveBeenCalled();
         warning.mockRestore();
+    });
+
+    test('requests every image that the state of a feature can pick', () => {
+        const requested = getRequestedPatterns('match', ['match', ['feature-state', 'kind'], 'x', 'image-x', ['y', 'z'], 'image-yz', 'fallback'], 1);
+
+        expect(requested).toEqual(['fallback', 'image-x', 'image-yz']);
+    });
+
+    test('requests only the fallback image for a feature without an id', () => {
+        const requested = getRequestedPatterns('no-id', ['match', ['feature-state', 'kind'], 'x', 'image-x', 'fallback']);
+
+        expect(requested).toEqual(['fallback']);
+    });
+
+    test('does not request images that the properties of the feature rule out', () => {
+        const requested = getRequestedPatterns('properties', ['case',
+            ['boolean', ['feature-state', 'hover'], false],
+            ['match', ['get', 'a'], 'a', 'hover-a', 'hover-other'],
+            ['get', 'b']
+        ], 1);
+
+        expect(requested).toEqual(['b', 'hover-a']);
+    });
+
+    test('does not request images from branches that the properties of the feature rule out', () => {
+        const hover = (image) => ['case', ['boolean', ['feature-state', 'hover'], false], `hover-${image}`, image];
+        const requested = getRequestedPatterns('branches', ['case',
+            ['==', ['get', 'a'], 'other'], hover('other'),
+            ['==', ['get', 'a'], 'a'], ['match', ['get', 'b'], 'b', hover('a-and-b'), hover('only-a')],
+            hover('neither')
+        ], 1);
+
+        expect(requested).toEqual(['a-and-b', 'hover-a-and-b']);
+    });
+
+    test('requests the images of the zoom levels that a pattern cross-fades between', () => {
+        const hover = (image) => ['case', ['boolean', ['feature-state', 'hover'], false], `hover-${image}`, image];
+        const requested = getRequestedPatterns('zoom', ['step', ['zoom'], hover('z0'), 1, hover('z1'), 2, hover('z2')], 1);
+
+        expect(requested).toEqual(['hover-z0', 'hover-z1', 'z0', 'z1']);
+    });
+
+    test('requests the images behind let, var, coalesce, image, and global-state', () => {
+        const requested = getRequestedPatterns('nested', ['let',
+            'hovered', ['case', ['boolean', ['feature-state', 'hover'], false], ['image', 'hover'], ['image', ['global-state', 'pattern']]],
+            ['coalesce', ['var', 'hovered'], ['image', 'fallback']]
+        ], 1, {pattern: 'from-global-state'});
+
+        expect(requested).toEqual(['fallback', 'from-global-state', 'hover']);
+    });
+
+    test('warns when an image name is computed from the state of a feature', () => {
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const requested = getRequestedPatterns('computed', ['match', ['feature-state', 'kind'],
+            'x', ['concat', 'image-', ['to-string', ['feature-state', 'kind']]],
+            'fallback'
+        ], 1);
+
+        expect(requested).toEqual(['fallback']);
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('Layer "computed": fill-pattern computes an image name from "feature-state"'));
+        warning.mockRestore();
+    });
+
+    test('tracks an SDF pattern that only the state of a feature can pick', () => {
+        const builder = new FillBucketBuilder(createFillBucket({
+            id: 'sdf-state-layer',
+            paint: {'fill-pattern': ['match', ['feature-state', 'kind'], 'x', 'sdf-pattern', 'other-sdf-pattern']}
+        }));
+        const dependencies = createDependencyParameters({'sdf-pattern': {sdf: true} as StyleImage});
+
+        builder.populate([{feature: createPatternFeature('a', 'b'), id: 1, index: 0, sourceLayerIndex: 0}], dependencies.options, dependencies.canonical);
+        const bucket = builder.build(dependencies);
+
+        expect(bucket.sdfPatterns['sdf-state-layer']).toBe(true);
+    });
+
+    test('reuses the vertex buffers of a pattern when the state of a feature changes', () => {
+        const imagePositions = {
+            'image-x': {tlbr: [0, 0, 8, 8], pixelRatio: 1} as unknown as ImagePosition,
+            'fallback': {tlbr: [8, 0, 16, 8], pixelRatio: 1} as unknown as ImagePosition
+        };
+        const workerBucket = createFillBucket({
+            id: 'buffers',
+            paint: {'fill-pattern': ['match', ['feature-state', 'kind'], 'x', 'image-x', 'fallback']}
+        });
+        const style = {getLayer: () => workerBucket.layers[0]} as unknown as Style;
+        const builder = new FillBucketBuilder(workerBucket);
+        const dependencies = {...createDependencyParameters({}), patternPositions: imagePositions};
+        const feature = createPatternFeature('a', 'b');
+        builder.populate([{feature, id: 1, index: 0, sourceLayerIndex: 0}], dependencies.options, dependencies.canonical);
+        const transferred = deserialize(serialize([builder.build(dependencies)])) as Bucket[];
+        const bucket = deserializeBuckets(transferred, style)['buffers'];
+        const context = new WebGL2Context(createNullGL());
+        bucket.upload(context);
+        const createVertexBuffer = vi.spyOn(context, 'createVertexBuffer');
+        const bufferSubData = vi.spyOn(context.gl, 'bufferSubData');
+
+        bucket.update([{id: 1, state: {kind: 'x'}}] as unknown as FeatureStates, {feature: () => feature} as unknown as VectorTileLayerLike, imagePositions, {});
+        bucket.upload(context);
+
+        expect(createVertexBuffer).not.toHaveBeenCalled();
+        expect(bufferSubData).toHaveBeenCalledTimes(2);
     });
 
     test('rounds polygon corners by fill-rounded-corner-distance', () => {

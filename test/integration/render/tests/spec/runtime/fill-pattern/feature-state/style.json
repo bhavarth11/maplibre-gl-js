@@ -1,0 +1,177 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "width": 128,
+      "height": 64,
+      "description": "The left polygon shows the pattern picked by its state. The middle one has no state, and the state of the right one is removed again, so both show the fallback.",
+      "operations": [
+        [
+          "wait"
+        ],
+        [
+          "setFeatureState",
+          {
+            "source": "geojson",
+            "id": 1
+          },
+          {
+            "kind": "zoo"
+          }
+        ],
+        [
+          "setFeatureState",
+          {
+            "source": "geojson",
+            "id": 3
+          },
+          {
+            "kind": "hospital"
+          }
+        ],
+        [
+          "wait"
+        ],
+        [
+          "removeFeatureState",
+          {
+            "source": "geojson",
+            "id": 3
+          }
+        ],
+        [
+          "wait"
+        ]
+      ]
+    }
+  },
+  "sources": {
+    "geojson": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "id": 1,
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -40,
+                    -10
+                  ],
+                  [
+                    -40,
+                    10
+                  ],
+                  [
+                    -20,
+                    10
+                  ],
+                  [
+                    -20,
+                    -10
+                  ],
+                  [
+                    -40,
+                    -10
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "id": 2,
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -10,
+                    -10
+                  ],
+                  [
+                    -10,
+                    10
+                  ],
+                  [
+                    10,
+                    10
+                  ],
+                  [
+                    10,
+                    -10
+                  ],
+                  [
+                    -10,
+                    -10
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "id": 3,
+            "properties": {},
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    20,
+                    -10
+                  ],
+                  [
+                    20,
+                    10
+                  ],
+                  [
+                    40,
+                    10
+                  ],
+                  [
+                    40,
+                    -10
+                  ],
+                  [
+                    20,
+                    -10
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "sprite": "local://sprites/emerald",
+  "layers": [
+    {
+      "id": "fill",
+      "type": "fill",
+      "source": "geojson",
+      "paint": {
+        "fill-antialias": false,
+        "fill-pattern": [
+          "match",
+          [
+            "feature-state",
+            "kind"
+          ],
+          "zoo",
+          "zoo_icon",
+          "hospital",
+          "hospital_icon",
+          "generic_icon"
+        ]
+      }
+    }
+  ]
+}

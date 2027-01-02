@@ -6,6 +6,7 @@ import {StructArrayLayout1f4, StructArrayLayout2f8, StructArrayLayout4f16, Patte
 import {clamp} from '../util/util.ts';
 import {patternAttributes} from './bucket/pattern_attributes.ts';
 import {dashAttributes} from './bucket/dash_attributes.ts';
+import {evaluatePatternNames} from './bucket/pattern_names.ts';
 import {EvaluationParameters} from '../style/evaluation_parameters.ts';
 import {FeaturePositionMap} from './feature_position_map.ts';
 import {Uniform1f, UniformColor, Uniform4f} from '../webgl/uniform_binding.ts';
@@ -417,6 +418,11 @@ abstract class CrossFadedBinder<T> implements AttributeBinder {
 
     upload(context: Context) {
         if (this.zoomInPaintVertexArray?.arrayBuffer.byteLength && this.zoomOutPaintVertexArray?.arrayBuffer.byteLength) {
+            if (this.zoomInPaintVertexBuffer?.buffer && this.zoomOutPaintVertexBuffer?.buffer) {
+                this.zoomInPaintVertexBuffer.updateData(this.zoomInPaintVertexArray);
+                this.zoomOutPaintVertexBuffer.updateData(this.zoomOutPaintVertexArray);
+                return;
+            }
             const attributes = this.getVertexAttributes();
             this.zoomInPaintVertexBuffer = context.createVertexBuffer(this.zoomInPaintVertexArray, attributes, this.expression.isStateDependent);
             this.zoomOutPaintVertexBuffer = context.createVertexBuffer(this.zoomOutPaintVertexArray, attributes, this.expression.isStateDependent);
@@ -436,6 +442,18 @@ class CrossFadedPatternBinder extends CrossFadedBinder<ImagePosition> {
 
     protected getPositionIds(feature: Feature) {
         return feature.patterns?.[this.layerId];
+    }
+
+    /**
+     * Writes the pattern that the state of a feature picks. A pattern that is not in the image atlas of the tile is
+     * left blank, as it is when the tile is laid out, and the tile is laid out again if the image is added later.
+     */
+    updatePaintArray(start: number, end: number, feature: Feature, featureState: FeatureState, options: PaintOptions) {
+        for (let i = start; i < end; i++) {
+            this.zoomInPaintVertexArray.emplace(i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            this.zoomOutPaintVertexArray.emplace(i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+        this._setPaintValues(start, end, evaluatePatternNames(this.expression, this.zoom, feature, featureState), options);
     }
 
     getVertexAttributes(): StructArrayMember[] {
